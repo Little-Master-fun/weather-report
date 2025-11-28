@@ -1,10 +1,25 @@
-@import './base.css';
+@import "./base.css";
 
 #app {
   max-width: 1280px;
   margin: 0 auto;
   padding: 2rem;
   font-weight: normal;
+}
+
+/* 天气页面特殊样式 */
+body:has(.weather-view) {
+  background-color: #0f0c29;
+  background-image: linear-gradient(
+    315deg,
+    #0f0c29 0%,
+    #302b63 74%,
+    #24243e 100%
+  );
+  overflow-x: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
 
 a,
@@ -22,12 +37,12 @@ a,
 }
 
 @media (min-width: 1024px) {
-  body {
+  body:not(:has(.weather-view)) {
     display: flex;
     place-items: center;
   }
 
-  #app {
+  #app:not(:has(.weather-view)) {
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 0 2rem;

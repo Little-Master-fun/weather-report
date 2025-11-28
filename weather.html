@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Future Weather | 炫酷天气</title>
+    
+    <!-- 核心库 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <!-- 图标库 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;700&family=Noto+Sans+SC:wght@300;400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary-color: #00f260;
+            --secondary-color: #0575e6;
+            --accent-color: #f7ba2b;
+            --text-main: #ffffff;
+            --text-sub: rgba(255, 255, 255, 0.7);
+            --glass-bg: rgba(20, 20, 30, 0.6);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --card-radius: 24px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Rajdhani', 'Noto Sans SC', sans-serif;
+            background-color: #0f0c29;
+            background-image: linear-gradient(315deg, #0f0c29 0%, #302b63 74%, #24243e 100%);
+            min-height: 100vh;
+            color: var(--text-main);
+            overflow-x: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 背景动态光晕 */
+        .ambient-light {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 100vw;
+            height: 100vh;
+            transform: translate(-50%, -50%);
+            z-index: -1;
+            transition: background 1.5s ease;
+            filter: blur(80px);
+            opacity: 0.4;
+        }
+
+        #app {
+            width: 100%;
+            max-width: 1000px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+        }
+
+        /* 滚动条美化 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+
+        /* 通用动画类 */
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.5s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+
+        .list-enter-active, .list-leave-active { transition: all 0.5s ease; }
+        .list-enter-from, .list-leave-to { opacity: 0; transform: translateY(20px); }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <!-- 动态背景光 -->
+    <div class="ambient-light" :style="{ background: ambientGradient }"></div>
+
+    <!-- 1. 搜索组件 -->
+    <search-bar @search="fetchWeather" :loading="loading"></search-bar>
+
+    <!-- 错误提示 -->
+    <transition name="fade">
+        <div v-if="error" class="error-banner">
+            <i class="fas fa-triangle-exclamation"></i> {{ error }}
+        </div>
+    </transition>
+
+    <div v-if="weatherData" class="dashboard">
+        <!-- 2. 今日天气核心组件 -->
+        <current-weather :data="todayWeather" :city="weatherData.city" :update-time="weatherData.time"></current-weather>
+
+        <!-- 3. 未来预报列表组件 -->
+        <forecast-list :list="forecastList"></forecast-list>
+    </div>
+    
+    <!-- 空状态 -->
+    <div v-else-if="!loading" class="empty-state">
+        <i class="fas fa-meteor fa-spin" style="font-size: 3rem; margin-bottom: 20px; opacity: 0.5;"></i>
+        <p>探索城市脉搏</p>
+    </div>
+</div>
+
+<!-- ================= TEMPLATES (组件模板) ================= -->
+
+<!-- Template: Search Bar -->
+<template id="tpl-search-bar">
+    <div class="search-container">
+        <div class="input-wrapper">
+            <i class="fas fa-search search-icon"></i>
+            <input 
+                type="text" 
+                v-model="query" 
+                @keyup.enter="handleSearch"
+                placeholder="Search City (e.g. 柳州)"
+                :disabled="loading"
+            >
+            <button @click="handleSearch" :class="{ 'loading': loading }">
+                <span v-if="!loading">GO</span>
+                <i v-else class="fas fa-circle-notch fa-spin"></i>
+            </button>
+        </div>
+    </div>
+</template>
+
+<!-- Template: Current Weather -->
+<template id="tpl-current-weather">
+    <div class="current-card">
+        <div class="card-header">
+            <div>
+                <h1 class="city-name">{{ city }}</h1>
+                <p class="update-time"><i class="far fa-clock"></i> 更新于 {{ formatTime(updateTime) }}</p>
+            </div>
+            <div class="weather-badge">{{ data.type }}</div>
+        </div>
+        
+        <div class="main-info">
+            <div class="temp-box">
+                <span class="temp-num">{{ extractNum(data.high) }}°</span>
+                <div class="temp-details">
+                    <span>{{ data.week }}</span>
+                    <span>{{ extractNum(data.low) }}° / {{ extractNum(data.high) }}°</span>
+                </div>
+            </div>
+            <div class="icon-box">
+                <!-- 根据天气类型动态显示图标 -->
+                <i :class="['weather-icon', 'fas', getWeatherIcon(data.type)]"></i>
+            </div>
+        </div>
+
+        <div class="meta-grid">
+            <div class="meta-item">
+                <i class="fas fa-wind"></i>
+                <div>
+                    <label>风向</label>
+                    <span>{{ data.fx }} {{ data.fl }}</span>
+                </div>
+            </div>
+            <div class="meta-item">
+                <i class="fas fa-leaf"></i>
+                <div>
+                    <label>空气质量</label>
+                    <span>{{ data.aqi }} AQI</span>
+                </div>
+            </div>
+            <div class="meta-item">
+                <i class="fas fa-sun"></i>
+                <div>
+                    <label>日出/日落</label>
+                    <span>{{ data.sunrise }} / {{ data.sunset }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="notice-text">"{{ data.notice }}"</div>
+    </div>
+</template>
+
+<!-- Template: Forecast List -->
+<template id="tpl-forecast-list">
+    <div class="forecast-section">
+        <h3>未来 14 天预报</h3>
+        <div class="forecast-scroller">
+            <transition-group name="list" tag="div" class="forecast-track">
+                <div v-for="(day, index) in list" :key="day.ymd" class="forecast-card" :style="{ '--delay': index * 0.05 + 's' }">
+                    <div class="f-date">{{ formatDate(day.ymd) }}</div>
+                    <div class="f-week">{{ day.week }}</div>
+                    <i :class="['f-icon', 'fas', getWeatherIcon(day.type)]"></i>
+                    <div class="f-temp">{{ extractNum(day.high) }}°</div>
+                    <div class="f-low">{{ extractNum(day.low) }}°</div>
+                    <div class="f-type">{{ day.type }}</div>
+                </div>
+            </transition-group>
+        </div>
+    </div>
+</template>
+
+<!-- ================= CSS Styles Specific to Components ================= -->
+<style>
+    /* 搜索栏样式 */
+    .search-container {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 20px;
+    }
+    .input-wrapper {
+        position: relative;
+        width: 100%;
+        max-width: 500px;
+        background: rgba(255, 255, 255, 0.1);
+        backdrop-filter: blur(10px);
+        border-radius: 50px;
+        padding: 5px;
+        border: 1px solid var(--glass-border);
+        display: flex;
+        align-items: center;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        transition: transform 0.3s;
+    }
+    .input-wrapper:focus-within {
+        transform: scale(1.02);
+        background: rgba(255, 255, 255, 0.15);
+        border-color: rgba(255,255,255,0.3);
+    }
+    .search-icon {
+        margin-left: 20px;
+        color: var(--text-sub);
+    }
+    .input-wrapper input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        padding: 15px;
+        color: white;
+        font-size: 1.1rem;
+        outline: none;
+    }
+    .input-wrapper button {
+        background: linear-gradient(135deg, var(--secondary-color), var(--primary-color));
+        border: none;
+        color: white;
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        cursor: pointer;
+        font-weight: bold;
+        transition: all 0.3s;
+    }
+    .input-wrapper button:hover {
+        transform: rotate(15deg);
+        box-shadow: 0 0 15px var(--primary-color);
+    }
+
+    /* 今日天气卡片 */
+    .current-card {
+        background: rgba(255, 255, 255, 0.05);
+        backdrop-filter: blur(20px);
+        border-radius: var(--card-radius);
+        padding: 40px;
+        border: 1px solid var(--glass-border);
+        box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+        margin-bottom: 30px;
+        position: relative;
+        overflow: hidden;
+    }
+    .current-card::before {
+        content: '';
+        position: absolute;
+        top: 0; left: 0; right: 0; height: 5px;
+        background: linear-gradient(90deg, var(--primary-color), var(--secondary-color));
+    }
+    .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+    }
+    .city-name { font-size: 2.5rem; letter-spacing: 2px; }
+    .update-time { font-size: 0.9rem; color: var(--text-sub); margin-top: 5px; }
+    .weather-badge {
+        background: rgba(255,255,255,0.1);
+        padding: 5px 15px;
+        border-radius: 20px;
+        font-weight: bold;
+        border: 1px solid rgba(255,255,255,0.2);
+    }
+    .main-info {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 30px 0;
+    }
+    .temp-num {
+        font-size: 6rem;
+        font-weight: 700;
+        line-height: 1;
+        background: linear-gradient(to bottom, #fff, rgba(255,255,255,0.5));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .temp-details { font-size: 1.2rem; color: var(--text-sub); margin-top: 10px; }
+    .weather-icon {
+        font-size: 8rem;
+        filter: drop-shadow(0 0 20px rgba(255,255,255,0.2));
+        animation: float 4s ease-in-out infinite;
+    }
+    
+    .meta-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+        background: rgba(0,0,0,0.2);
+        padding: 20px;
+        border-radius: 20px;
+    }
+    .meta-item {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+    }
+    .meta-item i { font-size: 1.5rem; color: var(--accent-color); }
+    .meta-item label { display: block; font-size: 0.8rem; color: var(--text-sub); }
+    .meta-item span { font-weight: 500; }
+    
+    .notice-text {
+        margin-top: 20px;
+        text-align: center;
+        font-style: italic;
+        color: var(--text-sub);
+        font-size: 0.9rem;
+    }
+
+    /* 预报列表 */
+    .forecast-section h3 { margin-bottom: 20px; padding-left: 10px; border-left: 4px solid var(--accent-color); }
+    .forecast-scroller {
+        overflow-x: auto;
+        padding-bottom: 20px;
+        mask-image: linear-gradient(to right, transparent, black 2%, black 98%, transparent);
+    }
+    .forecast-track {
+        display: flex;
+        gap: 15px;
+        padding: 0 10px;
+        width: max-content;
+    }
+    .forecast-card {
+        background: rgba(255,255,255,0.05);
+        border: 1px solid var(--glass-border);
+        border-radius: 16px;
+        padding: 20px;
+        min-width: 120px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.3s;
+        animation: slideIn 0.5s ease-out backwards;
+        animation-delay: var(--delay);
+    }
+    .forecast-card:hover {
+        background: rgba(255,255,255,0.1);
+        transform: translateY(-10px);
+        box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        border-color: var(--accent-color);
+    }
+    .f-date { font-size: 0.8rem; color: var(--text-sub); }
+    .f-week { font-weight: bold; }
+    .f-icon { font-size: 2rem; margin: 10px 0; color: var(--text-main); }
+    .f-temp { font-size: 1.5rem; font-weight: bold; }
+    .f-low { font-size: 0.9rem; color: var(--text-sub); }
+    .f-type { font-size: 0.8rem; background: rgba(255,255,255,0.1); padding: 2px 8px; border-radius: 10px; }
+
+    /* 辅助样式 */
+    .error-banner {
+        background: rgba(255, 71, 87, 0.8);
+        color: white;
+        padding: 15px;
+        border-radius: 10px;
+        text-align: center;
+        backdrop-filter: blur(5px);
+    }
+    .empty-state { text-align: center; color: var(--text-sub); margin-top: 100px; }
+
+    /* Keyframes */
+    @keyframes float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-15px); }
+    }
+    @keyframes slideIn {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 响应式 */
+    @media (max-width: 768px) {
+        .main-info { flex-direction: column; text-align: center; gap: 20px; }
+        .temp-num { font-size: 4.5rem; }
+        .meta-grid { grid-template-columns: 1fr; }
+        .current-card { padding: 20px; }
+    }
+</style>
+
+<!-- ================= Vue Logic ================= -->
+<script>
+    const { createApp, ref, computed, onMounted } = Vue;
+
+    // --- 1. 搜索栏组件 ---
+    const SearchBar = {
+        template: '#tpl-search-bar',
+        props: ['loading'],
+        emits: ['search'],
+        setup(props, { emit }) {
+            const query = ref('柳州');
+            const handleSearch = () => {
+                if (query.value.trim()) emit('search', query.value);
+            };
+            return { query, handleSearch };
+        }
+    };
+
+    // --- 2. 今日天气组件 ---
+    const CurrentWeather = {
+        template: '#tpl-current-weather',
+        props: ['data', 'city', 'updateTime'],
+        setup(props) {
+            // 辅助函数：从 "高温 24℃" 提取 "24"
+            const extractNum = (str) => {
+                const match = str.match(/-?\d+/);
+                return match ? match[0] : '--';
+            };
+
+            const formatTime = (timeStr) => {
+                if (!timeStr) return '';
+                return timeStr.split(' ')[1]; // 取 HH:mm:ss
+            };
+
+            const getWeatherIcon = (type) => {
+                if (!type) return 'fa-question';
+                if (type.includes('晴')) return 'fa-sun';
+                if (type.includes('阴')) return 'fa-cloud';
+                if (type.includes('云')) return 'fa-cloud-sun';
+                if (type.includes('雨')) return 'fa-cloud-rain';
+                if (type.includes('雪')) return 'fa-snowflake';
+                if (type.includes('雷')) return 'fa-bolt';
+                if (type.includes('雾') || type.includes('霾')) return 'fa-smog';
+                return 'fa-cloud';
+            };
+
+            return { extractNum, formatTime, getWeatherIcon };
+        }
+    };
+
+    // --- 3. 预报列表组件 ---
+    const ForecastList = {
+        template: '#tpl-forecast-list',
+        props: ['list'],
+        setup() {
+            const extractNum = (str) => {
+                const match = str.match(/-?\d+/);
+                return match ? match[0] : '--';
+            };
+            const formatDate = (ymd) => {
+                // ymd: "2025-11-29" -> "11/29"
+                const parts = ymd.split('-');
+                return `${parts[1]}/${parts[2]}`;
+            };
+            const getWeatherIcon = (type) => {
+                if (type.includes('晴')) return 'fa-sun';
+                if (type.includes('阴')) return 'fa-cloud';
+                if (type.includes('云')) return 'fa-cloud-sun';
+                if (type.includes('雨')) return 'fa-cloud-rain';
+                return 'fa-cloud';
+            };
+            return { extractNum, formatDate, getWeatherIcon };
+        }
+    };
+
+    // --- Root App ---
+    const app = createApp({
+        components: {
+            'search-bar': SearchBar,
+            'current-weather': CurrentWeather,
+            'forecast-list': ForecastList
+        },
+        setup() {
+            const loading = ref(false);
+            const error = ref(null);
+            const weatherData = ref(null); // 存储整个 data[0] 对象
+
+            const API_URL = 'http://api.zhyunxi.com/api.php?api=11&key=4e1834bc75611672520daa33dcc46467';
+
+            // 计算属性：分离今日数据和未来预报
+            const todayWeather = computed(() => {
+                if (!weatherData.value || !weatherData.value.weather) return null;
+                // data[0].weather 的第一个元素即为今日
+                return weatherData.value.weather[0];
+            });
+
+            const forecastList = computed(() => {
+                if (!weatherData.value || !weatherData.value.weather) return [];
+                // 返回剩下的天数 (slice(1))
+                return weatherData.value.weather.slice(1);
+            });
+
+            // 背景光颜色逻辑
+            const ambientGradient = computed(() => {
+                if (!todayWeather.value) return 'radial-gradient(circle, #302b63 0%, transparent 70%)';
+                const type = todayWeather.value.type;
+                if (type.includes('晴')) return 'radial-gradient(circle, rgba(247, 186, 43, 0.4) 0%, transparent 70%)'; // Orange/Gold
+                if (type.includes('雨')) return 'radial-gradient(circle, rgba(5, 117, 230, 0.4) 0%, transparent 70%)'; // Blue
+                if (type.includes('阴')) return 'radial-gradient(circle, rgba(100, 100, 100, 0.4) 0%, transparent 70%)'; // Gray
+                return 'radial-gradient(circle, rgba(0, 242, 96, 0.2) 0%, transparent 70%)'; // Green/Default
+            });
+
+            const fetchWeather = async (city) => {
+                loading.value = true;
+                error.value = null;
+                
+                try {
+                    // 真实 API 请求
+                    const res = await axios.get(`${API_URL}&city=${city}`);
+                    
+                    // 根据你提供的结构: res.data.data[0]
+                    if (res.data && res.data.code === 0 && res.data.data && res.data.data.length > 0) {
+                        weatherData.value = res.data.data[0];
+                    } else {
+                        throw new Error(res.data.msg || '未找到该城市信息');
+                    }
+
+                } catch (err) {
+                    console.error(err);
+                    error.value = "查询失败，请检查网络或城市名称 (注意: 这是一个HTTP接口，在HTTPS网站下可能受限)";
+                } finally {
+                    loading.value = false;
+                }
+            };
+
+            // 初始加载
+            onMounted(() => {
+                fetchWeather('柳州');
+            });
+
+            return {
+                loading,
+                error,
+                weatherData,
+                todayWeather,
+                forecastList,
+                ambientGradient,
+                fetchWeather
+            };
+        }
+    });
+
+    app.mount('#app');
+</script>
+
+</body>
+</html>

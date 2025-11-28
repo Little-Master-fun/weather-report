@@ -1,0 +1,25 @@
+:root {
+  --primary-color: #00f260;
+  --secondary-color: #0575e6;
+  --accent-color: #f7ba2b;
+  --text-main: #ffffff;
+  --text-sub: rgba(255, 255, 255, 0.7);
+  --glass-bg: rgba(20, 20, 30, 0.6);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --card-radius: 24px;
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
